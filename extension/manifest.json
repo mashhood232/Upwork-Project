@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Upwork AI Assistant",
+  "version": "1.0",
+
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
+
+  "host_permissions": [
+    "https://www.upwork.com/*"
+  ],
+
+  "action": {
+    "default_popup": "popup.html"
+  },
+
+  "content_scripts": [
+    {
+      "matches": ["https://www.upwork.com/*"],
+      "js": ["content.js"]
+    }
+  ]
+}

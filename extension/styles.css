@@ -1,0 +1,16 @@
+body {
+  width: 350px;
+  padding: 15px;
+  font-family: Arial;
+}
+
+button {
+  width: 100%;
+  padding: 10px;
+  cursor: pointer;
+}
+
+pre {
+  margin-top: 10px;
+  white-space: pre-wrap;
+}

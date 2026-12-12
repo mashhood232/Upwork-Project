@@ -521,19 +521,29 @@ function competitionCard(d) {
   const c = Signals.competition(d.job);
   if (!c) return null;
   const v = (n) => (n == null ? "–" : String(n));
-  const hot = c.interviewing > 0 || c.invitesSent > 0;
   const stale = c.lastActiveDays != null && c.lastActiveDays > 7;
+  const row = (label, value, sub, cls) =>
+    h("div", { class: "act-row" + (cls ? " " + cls : "") },
+      h("span", { class: "act-label" }, label),
+      h("span", { class: "act-value" }, value),
+      sub ? h("div", { class: "act-sub" }, sub) : null);
   return h("div", { class: "card comp" },
-    h("div", { class: "comp-grid" },
-      statRow("Proposals", v(c.applicants)),
-      statRow("Interviewing", v(c.interviewing)),
-      statRow("Invited", v(c.invitesSent)),
-      statRow("Hired", v(c.hired))),
-    h("div", { class: "lead-meta", style: "margin-top:8px" },
+    h("div", { class: "ai-head" }, h("span", { class: "lead-icon", style: "width:24px;height:24px" }, icon("users")), "Activity on this job"),
+    h("div", { class: "act" },
+      row("Proposals", c.proposals || "–"),
+      row("Invites sent", v(c.invitesSent)),
+      c.invitesPending != null ? row("Pending", v(c.invitesPending), null, "sub") : null,
+      c.invitesAnswered != null
+        ? row("Answered", v(c.invitesAnswered), "accepted or declined (Upwork hides which)", "sub")
+        : null,
+      row("Interviews", v(c.interviewing)),
+      row("Hires", v(c.hired)),
+      row("Last viewed by client", c.lastActive ? ago(c.lastActive) : "–")),
+    h("div", { class: `act-note${c.hired > 0 || stale ? " warn" : ""}` },
       c.hired > 0 ? "Someone has already been hired for this job."
-        : stale ? `Client last active ${c.lastActiveDays} days ago: may not be hiring soon.`
-        : hot ? `Client is actively reviewing${c.lastActiveDays != null ? ` (active ${c.lastActiveDays === 0 ? "today" : `${c.lastActiveDays} d ago`})` : ""}.`
-        : "No interviews yet."));
+        : stale ? `Client hasn't looked at this job for ${c.lastActiveDays} days: may not be hiring soon.`
+        : c.interviewing > 0 ? `Client is actively interviewing (${c.interviewing} so far).`
+        : "No interviews yet: an early, strong proposal can stand out."));
 }
 
 function applyPanel(d) {

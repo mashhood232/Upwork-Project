@@ -340,16 +340,35 @@
     return items.slice(0, 20);
   }
 
+  function proposalRange(n) {
+    n = num(n);
+    if (n == null) return null;
+    if (n < 5) return "Less than 5";
+    if (n < 10) return "5 to 10";
+    if (n < 15) return "10 to 15";
+    if (n < 20) return "15 to 20";
+    if (n < 50) return "20 to 50";
+    return "50+";
+  }
+
   // Competition on this job right now (from the job's own activity box).
   function competition(job) {
     const a = (job && job.activity) || null;
     if (!a) return null;
     const lastDays = a.lastActive ? (Date.now() - new Date(a.lastActive)) / 86400000 : null;
+    const sent = num(a.invitesSent);
+    const pending = num(a.invitesPending);
     return {
-      applicants: a.applicants,
+      // Upwork shows proposals as a range, so we do too.
+      proposals: proposalRange(a.applicants),
       interviewing: a.interviewing,
       invitesSent: a.invitesSent,
+      invitesPending: a.invitesPending ?? null,
+      // Accepted vs declined is locked by Upwork; only their total can be
+      // worked out from the visible numbers (sent - pending).
+      invitesAnswered: sent != null && pending != null && sent >= pending ? sent - pending : null,
       hired: a.hired,
+      lastActive: a.lastActive || null,
       lastActiveDays: lastDays == null ? null : Math.max(0, Math.round(lastDays)),
     };
   }

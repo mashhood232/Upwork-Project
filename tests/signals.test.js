@@ -101,3 +101,11 @@ test("risk: one review with two matching sentences counts once", () => {
   const flags = S.redFlagsIn([review(3, "The client is a lowballer. He would lowball the rates.")]);
   assert.equal(flags.length, 1);
 });
+
+test("activity: proposals shown as Upwork's range, answered = sent - pending", () => {
+  const c = S.competition({ activity: { applicants: 17, invitesSent: 15, invitesPending: 9, interviewing: 8, hired: 0, lastActive: new Date().toISOString() } });
+  assert.equal(c.proposals, "15 to 20");
+  assert.equal(c.invitesAnswered, 6);
+  assert.equal(S.competition({ activity: { applicants: 3, invitesSent: 2 } }).invitesAnswered, null);
+  assert.equal(S.competition({ activity: { applicants: 3 } }).proposals, "Less than 5");
+});

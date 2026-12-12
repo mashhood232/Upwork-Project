@@ -260,6 +260,7 @@
               applicants: j.clientActivity.totalApplicants ?? null,
               interviewing: j.clientActivity.totalInvitedToInterview ?? null,
               invitesSent: j.clientActivity.invitationsSent ?? null,
+              invitesPending: j.clientActivity.unansweredInvites ?? null,
               hired: j.clientActivity.totalHired ?? null,
               lastActive: j.clientActivity.lastBuyerActivity || null,
             }

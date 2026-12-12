@@ -1,20 +1,28 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-  <title>Upwork AI Assistant</title>
+  <meta charset="utf-8">
+  <title>Client Lens</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <header class="top">
+    <img class="logo" src="icons/icon48.png" alt="">
+    <div class="brand">
+      <div class="brand-name">Client Lens</div>
+      <div class="brand-sub" id="jobLine">Upwork client research</div>
+    </div>
+    <button class="icon-btn" id="refreshBtn" title="Analyze again" hidden>
+      <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>
+    </button>
+  </header>
 
-  <h2>Upwork AI Assistant</h2>
+  <main id="view"></main>
 
-  <button id="extractBtn">
-    Extract Job Data
-  </button>
+  <div class="toast" id="toast" role="status"></div>
 
-  <pre id="output"></pre>
-
+  <script src="entities.js"></script>
+  <script src="signals.js"></script>
   <script src="popup.js"></script>
-
 </body>
 </html>

@@ -1,78 +1,76 @@
+// Client Lens backend. Runs on your machine; the extension talks to it.
+// Keeps model access and website fetching out of the browser extension.
+
 require("dotenv").config();
 
 const express = require("express");
 const cors = require("cors");
+const { getInsights } = require("./lib/insights");
+const { checkSites } = require("./lib/sitecheck");
+const llm = require("./lib/llm");
 
-const OpenAI = require("openai");
+const PORT = Number(process.env.PORT || 3000);
+const HOST = process.env.HOST || "127.0.0.1"; // local only by default
 
-const app = express();
+function createApp() {
+  const app = express();
 
-app.use(cors());
-app.use(express.json());
+  // Only the browser extension (and tools without an Origin, like curl) may call this.
+  app.use(
+    cors({
+      origin(origin, cb) {
+        if (!origin || origin.startsWith("chrome-extension://")) return cb(null, true);
+        cb(null, false);
+      },
+    })
+  );
+  app.use(express.json({ limit: "100kb" }));
 
-const openai = new OpenAI({
-    apiKey: process.env.OPENAI_API_KEY
-});
+  // Simple per-IP rate limit: 30 requests a minute.
+  const hits = new Map();
+  app.use((req, res, next) => {
+    const now = Date.now();
+    const key = req.ip;
+    const list = (hits.get(key) || []).filter((t) => now - t < 60000);
+    list.push(now);
+    hits.set(key, list);
+    if (list.length > 30) return res.status(429).json({ ok: false, error: "Too many requests, wait a minute." });
+    next();
+  });
 
-app.post("/analyze", async (req, res) => {
+  app.get("/health", (_req, res) => res.json({ ok: true, llm: llm.describe() }));
 
+  app.post("/insights", async (req, res) => {
     try {
-
-        const data = req.body;
-
-        const prompt = `
-You are an AI that analyzes Upwork job posts.
-
-Your task:
-1. Detect possible company names
-2. Detect possible client/person names
-3. Detect business type
-4. Return confidence scores
-
-Job Title:
-${data.title}
-
-Description:
-${data.description}
-
-Reviews:
-${JSON.stringify(data.reviews)}
-
-Return ONLY JSON.
-`;
-
-        const completion =
-            await openai.chat.completions.create({
-
-                model: "gpt-4o-mini",
-
-                messages: [
-                    {
-                        role: "user",
-                        content: prompt
-                    }
-                ]
-            });
-
-        const response =
-            completion.choices[0].message.content;
-
-        res.json({
-            success: true,
-            result: response
-        });
-
-    } catch (error) {
-
-        console.log(error);
-
-        res.status(500).json({
-            success: false,
-            error: error.message
-        });
+      const result = await getInsights(req.body);
+      res.json({ ok: true, llm: llm.describe(), ...result });
+    } catch (e) {
+      const status = e.status || 502;
+      console.error("[insights]", e.message);
+      res.status(status).json({
+        ok: false,
+        error: status === 400 ? e.message : `AI model unavailable: ${e.message}`,
+      });
     }
-});
+  });
 
-app.listen(3000, () => {
-    console.log("Server running on port 3000");
-});
+  app.post("/site-check", async (req, res) => {
+    try {
+      res.json({ ok: true, sites: await checkSites(req.body) });
+    } catch (e) {
+      console.error("[site-check]", e.message);
+      res.status(500).json({ ok: false, error: "Site check failed." });
+    }
+  });
+
+  return app;
+}
+
+if (require.main === module) {
+  createApp().listen(PORT, HOST, () => {
+    const d = llm.describe();
+    console.log(`Client Lens backend on http://${HOST}:${PORT} (LLM: ${d.provider} / ${d.model})`);
+  });
+}
+
+module.exports = { createApp };

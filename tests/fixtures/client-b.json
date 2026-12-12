@@ -1,0 +1,95 @@
+{
+ "items": [
+  {
+   "title": "Landing page",
+   "period": "Jan 2026 - Feb 2026",
+   "freelancer": "Mike R.",
+   "feedbackToClient": {
+    "rating": 5,
+    "text": "Great experience working with John. Very professional."
+   },
+   "feedbackToFreelancer": null
+  },
+  {
+   "title": "Ads setup",
+   "period": "Dec 2025 - Jan 2026",
+   "freelancer": "Ana P.",
+   "feedbackToClient": {
+    "rating": 5,
+    "text": "Sarah and the Acme Media team were fantastic."
+   },
+   "feedbackToFreelancer": null
+  },
+  {
+   "title": "Ads setup 2",
+   "period": "Nov 2025 - Dec 2025",
+   "freelancer": "Ana P.",
+   "feedbackToClient": {
+    "rating": 5,
+    "text": "Thanks to Sarah, the project manager, for clear briefs."
+   },
+   "feedbackToFreelancer": null
+  },
+  {
+   "title": "Email design",
+   "period": "Oct 2025 - Nov 2025",
+   "freelancer": "Leo K.",
+   "feedbackToClient": {
+    "rating": 5,
+    "text": "John was an excellent client."
+   },
+   "feedbackToFreelancer": null
+  },
+  {
+   "title": "Copywriting",
+   "period": "Sep 2025 - Oct 2025",
+   "freelancer": "Priya S.",
+   "feedbackToClient": {
+    "rating": 5,
+    "text": "Working with Acme Media was a pleasure. Thanks John!"
+   },
+   "feedbackToFreelancer": null
+  },
+  {
+   "title": "Copywriting 2",
+   "period": "Aug 2025 - Sep 2025",
+   "freelancer": "Tom W.",
+   "feedbackToClient": {
+    "rating": 5,
+    "text": "Sarah provided excellent communication throughout."
+   },
+   "feedbackToFreelancer": null
+  },
+  {
+   "title": "Copywriting 3",
+   "period": "Aug 2025 - Sep 2025",
+   "freelancer": "Kim L.",
+   "feedbackToClient": {
+    "rating": 5,
+    "text": "Sarah provided excellent communication throughout.",
+    "duplicate": true
+   },
+   "feedbackToFreelancer": null
+  },
+  {
+   "title": "Banner",
+   "period": "Jul 2025 - Aug 2025",
+   "freelancer": "Mike R.",
+   "feedbackToClient": {
+    "rating": 5,
+    "text": "Mike here: thanks Mike for nothing, just kidding. Great WordPress project."
+   },
+   "feedbackToFreelancer": null
+  },
+  {
+   "title": "Video",
+   "period": "Jun 2025 - Jul 2025",
+   "freelancer": "Zoe T.",
+   "feedbackToClient": null,
+   "feedbackToFreelancer": {
+    "rating": 5,
+    "text": "Working with Zoe was great"
+   }
+  }
+ ]
+}

@@ -1,0 +1,103 @@
+// Rule-based client signals. Run: node --test tests/*.test.js
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const S = require("../extension/signals.js");
+const { analyze } = require("../extension/entities.js");
+
+const item = (o) => ({ title: "Job", freelancer: "F.", type: "hourly", rate: 20, hours: 10, charge: 200, freelancerId: "~a", feedbackToClient: null, feedbackToFreelancer: null, ...o });
+const review = (rating, text, extra) => item({ feedbackToClient: { rating, text }, ...extra });
+
+test("risk: solid client is low risk", () => {
+  const r = S.risk({
+    client: { paymentVerified: true, spentAmount: 50000, score: 4.9, feedbackCount: 40, jobsWithHires: 45, jobsPostedCount: 52, openJobs: 2, avgHourlyPaid: 45 },
+    history: { items: [review(5, "Great to work with."), item({ freelancerId: "~b" }), item({ freelancerId: "~b" }), item({ freelancerId: "~c" }), item({ freelancerId: "~c" })] },
+  });
+  assert.equal(r.level, "low");
+  assert.ok(r.signals.some((s) => /High hire rate \(90%\)/.test(s.text)));
+  assert.ok(r.signals.some((s) => /Rehired 2/.test(s.text)));
+});
+
+test("risk: unverified payment is always high", () => {
+  const r = S.risk({ client: { paymentVerified: false, spentAmount: 0 }, history: { items: [] } });
+  assert.equal(r.level, "high");
+});
+
+test("risk: complaints are quoted, praise with negation is not", () => {
+  const items = [
+    review(2, "The client never paid for the last milestone."),
+    review(3, "Lots of scope creep and he was rude."),
+    review(5, "No scope creep at all, never rude."),
+    review(1, "Avoid this client."),
+    review(4, "The client is a lowballer."),
+  ];
+  const flags = S.redFlagsIn(items);
+  const kinds = flags.map((f) => f.kind).sort();
+  assert.deepEqual(kinds, ["low pay", "payment", "scope", "warning"]);
+  const r = S.risk({ client: { paymentVerified: true, feedbackCount: 5, score: 3.5 }, history: { items } });
+  assert.equal(r.level, "high");
+  assert.ok(r.signals.find((s) => /Payment complaints/.test(s.text)).evidence[0].quote.includes("never paid"));
+});
+
+test("risk: too little data says unknown, not low", () => {
+  assert.equal(S.risk({ client: { paymentVerified: true }, history: { items: [] } }).level, "unknown");
+});
+
+test("hiring: rates, rehires, themes and budget comparison", () => {
+  const items = [3, 4, 4, 5, 8].map((rate, i) => item({ rate, title: i % 2 ? "WordPress site fixes" : "WordPress SEO", freelancerId: i < 2 ? "~x" : `~${i}` }));
+  items.push(item({ type: "fixed", rate: null, charge: 300, title: "Logo design" }));
+  const h = S.hiring({ client: { avgHourlyPaid: 4.6 }, job: { type: "hourly", hourlyMin: 15, hourlyMax: 35 }, history: { items } });
+  assert.equal(h.hourly.median, 4);
+  assert.equal(h.fixed.median, 300);
+  assert.equal(h.rehired.freelancers, 1);
+  assert.equal(h.themes[0].word, "wordpress");
+  assert.match(h.budgetNote, /above what they usually paid/);
+});
+
+test("checklist: keyword, questions, apply list and requirements", () => {
+  const description = [
+    "We need a Shopify expert.",
+    "Start your proposal with the word \"banana\" so I know you read this.",
+    "What apps have you built before?",
+    "",
+    "TO APPLY",
+    "",
+    "Your hourly rate.",
+    "",
+    "Links to 3 stores you built.",
+    "",
+    "Your time zone.",
+    "",
+    "ABOUT US",
+    "We sell socks.",
+  ].join("\n");
+  const c = S.checklist({
+    description, questions: ["Describe your recent experience with similar projects"],
+    skills: [{ name: "Shopify", required: true }, { name: "Liquid", required: false }],
+    requirements: { minJobSuccess: 90, countries: [] }, type: "hourly", hourlyMin: 20, hourlyMax: 40,
+  });
+  const texts = c.map((x) => `${x.kind}:${x.text}`);
+  assert.ok(texts.includes('keyword:Start with: "banana"'), texts.join("\n"));
+  assert.ok(texts.includes("question:What apps have you built before?"));
+  assert.ok(texts.includes("instruction:Your hourly rate"));
+  assert.ok(texts.includes("instruction:Links to 3 stores you built"));
+  assert.ok(!texts.some((t) => /We sell socks/.test(t)));
+  assert.ok(texts.includes("screening:Describe your recent experience with similar projects"));
+  assert.ok(texts.includes("skills:Show experience with: Shopify"));
+  assert.ok(texts.includes("requirement:Job Success Score 90%+"));
+});
+
+test("engine: company named in the job post is the top, strong company lead", () => {
+  const a = analyze([review(5, "Working with Dana was great.")], {
+    jobDescription: "Company: Brightwave, Inc. — Coastal Art™\nWe are Brightwave, Inc., a US firm. Visit brightwave.co or email jobs@brightwave.co.",
+  });
+  assert.equal(a.companies[0].name, "Brightwave, Inc.");
+  assert.equal(a.companies[0].confidence, "strong");
+  assert.ok(a.companies[0].notes[0].includes("job post"));
+  assert.ok(a.companies.some((c) => c.name === "brightwave.co"));
+  assert.equal(a.companies.filter((c) => /brightwave, inc/i.test(c.name)).length, 1);
+});
+
+test("risk: one review with two matching sentences counts once", () => {
+  const flags = S.redFlagsIn([review(3, "The client is a lowballer. He would lowball the rates.")]);
+  assert.equal(flags.length, 1);
+});

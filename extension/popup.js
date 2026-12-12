@@ -126,8 +126,8 @@ function showNotJobPage() {
   view.replaceChildren(
     h("div", { class: "card empty" },
       h("div", { class: "empty-icon" }, icon("search")),
-      h("h2", null, "Open an Upwork job post"),
-      h("p", null, "Go to any job page (the URL contains /jobs/) and open Client Lens again.")
+      h("h2", null, "Open an Upwork job"),
+      h("p", null, "Click any job in Find Work or search (or open its own page), then open Client Lens again.")
     )
   );
 }
@@ -597,7 +597,9 @@ function showResult(d) {
 
 // ---------- flow ----------
 let currentTab = null;
-const cacheKey = (url) => "r:" + new URL(url).pathname;
+// Same pattern as content.js: full job page or the slide-over panel in job lists.
+const JOB_URL = /^https:\/\/www\.upwork\.com(?:\/[^?#]*)?(?:\/jobs\/|\/details\/)(?:[^/?#]*_)?~(\w+)/;
+const cacheKey = (url) => "r:" + ((url.match(JOB_URL) || [])[1] || new URL(url).pathname);
 
 async function save(d) {
   try {
@@ -624,7 +626,7 @@ async function analyze() {
 
 async function init() {
   [currentTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!currentTab || !/^https:\/\/www\.upwork\.com\/(?:.*\/)?jobs\//.test(currentTab.url || "")) return showNotJobPage();
+  if (!currentTab || !JOB_URL.test(currentTab.url || "")) return showNotJobPage();
   $("refreshBtn").onclick = () => analyze();
   let cached = null;
   try { cached = (await chrome.storage.session.get(cacheKey(currentTab.url)))[cacheKey(currentTab.url)]; } catch {}

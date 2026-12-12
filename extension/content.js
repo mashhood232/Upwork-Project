@@ -14,6 +14,12 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
   const RATING_RE = /Rating is ([\d.]+) out of 5/;
+  // Full job page (/jobs/~ID or /jobs/Title_~ID) or the slide-over panel
+  // in search / Find Work lists (/nx/.../details/~ID).
+  const JOB_ID_RE = /(?:\/jobs\/|\/details\/)(?:[^/?#]*_)?~(\w+)/;
+  const jobIdFromUrl = () => (location.pathname.match(JOB_ID_RE) || [])[1] || null;
+  const jobUrl = (id) => (id ? `${location.origin}/jobs/~${id}` : location.origin + location.pathname);
+  const onFullJobPage = () => /\/jobs\//.test(location.pathname);
 
   function historyCard() {
     const t = document.querySelector('[data-cy="work-history-title"]');
@@ -32,11 +38,11 @@
     const title = heads.find((h) => h && docTitle.startsWith(h)) || heads.find(Boolean) || null;
 
     const descEl = document.querySelector('[data-test="Description"]');
-    const idMatch = location.pathname.match(/~(\w+)/);
+    const id = jobIdFromUrl();
 
     return {
-      id: idMatch ? idMatch[1] : null,
-      url: location.origin + location.pathname,
+      id,
+      url: jobUrl(id),
       title,
       description: descEl ? descEl.innerText.trim().slice(0, 15000) : null,
     };
@@ -183,7 +189,9 @@
       if (matches(jd)) return jd;
     } catch (_) {}
     try {
-      const html = await (await fetch(location.pathname, { credentials: "include" })).text();
+      // The job's own page holds its data (in the slide-over, the page
+      // behind it belongs to the job list instead).
+      const html = await (await fetch(`/jobs/~${jobId}`, { credentials: "include" })).text();
       const jd = jobDetailsFrom(new DOMParser().parseFromString(html, "text/html"));
       if (matches(jd)) return jd;
     } catch (_) {}
@@ -225,7 +233,7 @@
     return {
       job: {
         id: (j.ciphertext || "").replace(/^~/, "") || null,
-        url: location.origin + location.pathname,
+        url: jobUrl((j.ciphertext || "").replace(/^~/, "")),
         title: j.title || null,
         description: j.description ? String(j.description).slice(0, 15000) : null,
         type: j.type === 1 ? "fixed" : j.type === 2 ? "hourly" : null,
@@ -306,17 +314,19 @@
 
   async function extract({ loadAll }) {
     const warnings = [];
-    if (!/\/jobs\//.test(location.pathname)) {
-      return { ok: false, error: "Open an Upwork job page (URL contains /jobs/) and try again." };
+    const jobId = jobIdFromUrl();
+    if (!jobId) {
+      return { ok: false, error: "Open an Upwork job (its own page or the panel from a job list) and try again." };
     }
-    const idMatch = location.pathname.match(/~(\w+)/);
-    const jd = await embeddedJobDetails(idMatch && idMatch[1]);
+    const jd = await embeddedJobDetails(jobId);
 
     let data;
     let source;
     if (jd && Array.isArray(jd.workHistory)) {
       data = fromEmbedded(jd);
       source = "embedded";
+    } else if (!onFullJobPage()) {
+      return { ok: false, error: "Couldn't load this job's details. Click \"Open job in a new window\" and try again." };
     } else {
       data = await fromDom(loadAll);
       source = "page";

@@ -1,12 +1,22 @@
 {
   "manifest_version": 3,
   "name": "Client Lens",
-  "version": "0.4",
+  "version": "0.5",
   "description": "Reads freelancers' public reviews of an Upwork client and shows the names they mention most.",
 
   "permissions": ["activeTab", "scripting", "storage"],
 
   "host_permissions": ["https://www.upwork.com/*", "http://127.0.0.1:3000/*"],
+
+  "background": { "service_worker": "background.js" },
+
+  "content_scripts": [
+    {
+      "matches": ["https://www.upwork.com/*"],
+      "js": ["boost-watch.js"],
+      "run_at": "document_idle"
+    }
+  ],
 
   "icons": {
     "16": "icons/icon16.png",

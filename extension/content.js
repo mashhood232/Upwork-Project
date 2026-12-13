@@ -14,9 +14,10 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
   const RATING_RE = /Rating is ([\d.]+) out of 5/;
-  // Full job page (/jobs/~ID or /jobs/Title_~ID) or the slide-over panel
-  // in search / Find Work lists (/nx/.../details/~ID).
-  const JOB_ID_RE = /(?:\/jobs\/|\/details\/)(?:[^/?#]*_)?~(\w+)/;
+  // Full job page (/jobs/~ID or /jobs/Title_~ID), the slide-over panel
+  // in search / Find Work lists (/nx/.../details/~ID), or the job's
+  // proposal page (/nx/proposals/job/~ID/apply/).
+  const JOB_ID_RE = /(?:\/jobs\/|\/details\/|\/proposals\/job\/)(?:[^/?#]*_)?~(\w+)/;
   const jobIdFromUrl = () => (location.pathname.match(JOB_ID_RE) || [])[1] || null;
   const jobUrl = (id) => (id ? `${location.origin}/jobs/~${id}` : location.origin + location.pathname);
   const onFullJobPage = () => /\/jobs\//.test(location.pathname);
@@ -265,6 +266,12 @@
               lastActive: j.clientActivity.lastBuyerActivity || null,
             }
           : null,
+        connects: jd.connects
+          ? {
+              required: typeof jd.connects.requiredConnects === "number" ? jd.connects.requiredConnects : null,
+              available: typeof jd.connects.availableConnects === "number" ? jd.connects.availableConnects : null,
+            }
+          : null,
         requirements: j.qualifications
           ? {
               minJobSuccess: j.qualifications.minJobSuccessScore || null,
@@ -317,7 +324,7 @@
     const warnings = [];
     const jobId = jobIdFromUrl();
     if (!jobId) {
-      return { ok: false, error: "Open an Upwork job (its own page or the panel from a job list) and try again." };
+      return { ok: false, error: "Open an Upwork job (its own page, the panel from a job list, or its Apply page) and try again." };
     }
     const jd = await embeddedJobDetails(jobId);
 

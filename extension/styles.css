@@ -304,3 +304,50 @@ a.site-host:hover { text-decoration: underline; }
 .act-sub { width: 100%; color: var(--ink-3); font-size: 11px; }
 .act-note { margin-top: 8px; padding: 8px 10px; border-radius: 9px; background: var(--accent-soft); color: var(--accent-deep); font-size: 12px; font-weight: 600; }
 .act-note.warn { background: var(--amber-soft); color: var(--amber); }
+
+/* boost bids */
+.bid { padding: 12px 14px; }
+.head-meta { margin-left: auto; color: var(--ink-3); font-size: 11px; font-weight: 500; }
+.act-value.small { font-size: 12px; font-weight: 600; }
+.act-note.good { background: var(--accent-soft); color: var(--accent-deep); }
+.act-note.bad { background: var(--red-soft); color: var(--red); }
+.boost-table { margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.boost-row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-top: 1px solid var(--line); font-size: 12.5px; }
+.boost-row:first-child { border-top: 0; }
+.rank { min-width: 34px; font-weight: 700; color: var(--ink-2); }
+.rank.r1 { color: var(--accent-deep); }
+.boost-c { flex: 1; font-weight: 700; }
+.boost-when { color: var(--ink-3); font-size: 11px; }
+.bid .act-note { margin-top: 8px; }
+.live-dot { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; padding: 2px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-deep); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.live-dot::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: livepulse 1.6s ease-in-out infinite; }
+@keyframes livepulse { 50% { opacity: .3; } }
+.boost-changes { margin-top: 8px; display: grid; gap: 4px; }
+.boost-change { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--amber); }
+.boost-change svg { width: 13px; height: 13px; }
+.boost-change .boost-when { margin-left: auto; }
+.btn[disabled] { opacity: .6; cursor: default; }
+.auto-row { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.auto-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.auto-toggle { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; color: var(--ink-2); cursor: pointer; }
+.auto-toggle input { accent-color: var(--accent); width: 15px; height: 15px; }
+.auto-sel { padding: 3px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 12px; }
+/* job score */
+.score-pill { margin-bottom: 8px; }
+.score-pill .score-num { min-width: 26px; height: 22px; padding: 0 6px; border-radius: 7px; display: inline-grid; place-items: center; font-weight: 800; font-size: 12px; background: var(--accent-soft); color: var(--accent-deep); }
+.score-pill.warn .score-num { background: var(--amber-soft); color: var(--amber); }
+.score-pill.bad .score-num { background: var(--red-soft); color: var(--red); }
+.score-card { padding: 12px 14px; margin-bottom: 10px; }
+.score-head { display: flex; align-items: center; gap: 12px; }
+.score-big { width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; font-size: 22px; font-weight: 800; background: var(--accent-soft); color: var(--accent-deep); flex: none; }
+.score-big.warn { background: var(--amber-soft); color: var(--amber); }
+.score-big.bad { background: var(--red-soft); color: var(--red); }
+.alerts { margin-top: 10px; display: grid; gap: 6px; }
+.alert { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 9px; font-size: 12px; font-weight: 600; background: var(--accent-soft); color: var(--accent-deep); }
+.alert svg { width: 14px; height: 14px; flex: none; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 2; }
+.alert.info { background: var(--amber-soft); color: var(--amber); }
+.alert.bad { background: var(--red-soft); color: var(--red); }
+.score-parts { margin-top: 10px; display: grid; gap: 8px; }
+.score-part-top { display: flex; align-items: baseline; }
+.bar { height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; margin: 3px 0 2px; }
+.bar > span { display: block; height: 100%; background: var(--accent); border-radius: 3px; }

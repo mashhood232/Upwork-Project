@@ -109,3 +109,95 @@ test("activity: proposals shown as Upwork's range, answered = sent - pending", (
   assert.equal(S.competition({ activity: { applicants: 3, invitesSent: 2 } }).invitesAnswered, null);
   assert.equal(S.competition({ activity: { applicants: 3 } }).proposals, "Less than 5");
 });
+
+// ---------- boost bids ----------
+const hourlyHistory = [20, 25, 30, 35, 40].map((rate) => ({ type: "hourly", rate, hours: 10 }));
+const boostJob = (bids, extra) => ({ boost: { bids: bids.map((c, i) => ({ rank: i + 1, connects: c, when: "1 hour ago" })), required: 15, balance: 60, ...extra } });
+
+test("boost: matches Upwork's table (20, 7, 4, 4)", () => {
+  const x = S.boost(boostJob([20, 7, 4, 4], { toRank: { connects: 21, rank: 1 } }));
+  assert.equal(x.known, true);
+  assert.equal(x.toFirst, 21);
+  assert.equal(x.totalFirst, 36);
+  assert.equal(x.toTop4, 5);
+  assert.equal(x.totalTop4, 20);
+  assert.equal(x.canFirst, true);
+  assert.ok(x.notes.some((n) => /competition for this job is real/.test(n.text)));
+});
+
+test("boost: fewer than 4 bids means any bid makes the top 4", () => {
+  const x = S.boost(boostJob([3]));
+  assert.equal(x.toTop4, 1);
+  assert.equal(x.toFirst, 4);
+  assert.ok(x.notes.some((n) => /any bid puts you in the top 4/.test(n.text)));
+});
+
+test("boost: flags when you can't afford to apply", () => {
+  const x = S.boost(boostJob([10], { balance: 8 }));
+  assert.ok(x.notes.some((n) => n.tone === "bad" && /have 8/.test(n.text)));
+});
+
+test("boost: unknown without the Apply page, but keeps Connects from the job page", () => {
+  const x = S.boost({ connects: { required: 17, available: 75 } });
+  assert.equal(x.known, false);
+  assert.equal(x.required, 17);
+  assert.equal(x.balance, 75);
+});
+
+// ---------- job score + alerts ----------
+const NOW = Date.parse("2026-12-13T12:00:00Z");
+const hAgo = (h) => new Date(NOW - h * 3600000).toISOString();
+const goodClient = { paymentVerified: true, spentAmount: 50000, score: 4.9, feedbackCount: 40, jobsWithHires: 45, jobsPostedCount: 52, openJobs: 2, avgHourlyPaid: 30 };
+const scoreData = (job, client) => ({
+  job: { type: "hourly", hourlyMin: 20, hourlyMax: 40, postedOn: hAgo(0.5), activity: { applicants: 3, interviewing: 0, invitesSent: 0, hired: 0, lastActive: hAgo(0.5) }, ...job },
+  client: { ...goodClient, ...client },
+  history: { items: hourlyHistory },
+});
+
+test("job score: fresh job, active client, fitting rate scores high with hiring-now alert", () => {
+  const x = S.jobScore(scoreData({ boost: { bids: [], required: 15, balance: 60 } }), NOW);
+  assert.ok(x.score >= 75, `score ${x.score}`);
+  assert.equal(x.verdict, "apply");
+  assert.ok(x.alerts.some((a) => /^Hiring now/.test(a.text)));
+  assert.ok(x.alerts.some((a) => /^Fresh post/.test(a.text)));
+  assert.equal(x.parts.reduce((a, p) => a + p.max, 0), 100);
+});
+
+test("job score: already hired is capped at 10", () => {
+  const x = S.jobScore(scoreData({ activity: { applicants: 3, interviewing: 1, hired: 1, lastActive: hAgo(1) } }), NOW);
+  assert.ok(x.score <= 10);
+  assert.equal(x.verdict, "skip");
+  assert.ok(x.alerts.some((a) => /Already hired/.test(a.text)));
+});
+
+test("job score: old post with inactive client is flagged as ghost job", () => {
+  const x = S.jobScore(scoreData({ postedOn: hAgo(24 * 20), activity: { applicants: 40, interviewing: 0, invitesSent: 0, hired: 0, lastActive: hAgo(24 * 10) } }), NOW);
+  assert.ok(x.alerts.some((a) => /ghost job/.test(a.text)));
+  assert.ok(x.score < 55, `score ${x.score}`);
+});
+
+test("job score: no Apply page data gives half points for boosts", () => {
+  const x = S.jobScore(scoreData({}), NOW);
+  const p = x.parts.find((p) => p.name === "Boost competition");
+  assert.equal(p.noData, true);
+  assert.equal(p.points, 13);
+});
+
+test("job score: heavy boosting lowers the score and raises an alert", () => {
+  const cheap = S.jobScore(scoreData({ boost: { bids: [{ rank: 1, connects: 5 }], required: 15, balance: 60 } }), NOW);
+  const heavy = S.jobScore(scoreData({ boost: { bids: [{ rank: 1, connects: 60 }], required: 15, balance: 60 } }), NOW);
+  assert.ok(heavy.score < cheap.score);
+  assert.ok(heavy.alerts.some((a) => /Heavy boosting/.test(a.text)));
+});
+
+test("job score: unverified payment caps at 30", () => {
+  const x = S.jobScore(scoreData({}, { paymentVerified: false }), NOW);
+  assert.ok(x.score <= 30);
+  assert.ok(x.caps.includes("Payment not verified"));
+});
+
+test("job score: high-risk client can't be recommended", () => {
+  const items = [1, 2, 3].map(() => review(1, "Never paid me, avoid this client."));
+  const x = S.jobScore({ ...scoreData({}), history: { items } }, NOW);
+  assert.ok(x.score <= 50, `score ${x.score}`);
+});

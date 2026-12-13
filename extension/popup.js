@@ -368,6 +368,7 @@ function identityPanel(d) {
         names, siteResult(d, c))),
   ];
   return h("div", null,
+    scorePill(d),
     riskPill(d),
     heroCard(d, names),
     a.stats.reviewsUsed ? aiCard(d) : null,
@@ -418,6 +419,43 @@ function riskPill(d) {
       ? `${r.signals.filter((x) => x.tone === "bad").length} warning${r.signals.filter((x) => x.tone === "bad").length > 1 ? "s" : ""}`
       : "no warnings"),
     icon("chevron"));
+}
+
+const SCORE_TEXT = { apply: "Strong: worth applying", consider: "Worth a look", weak: "Weak fit", skip: "Probably skip" };
+const SCORE_TONE = { apply: "good", consider: "good", weak: "warn", skip: "bad" };
+
+function scorePill(d) {
+  const x = Signals.jobScore(d);
+  const urgent = x.alerts.find((a) => a.tone === "good" && /^Hiring now/.test(a.text));
+  return h("button", { class: `risk-pill score-pill ${SCORE_TONE[x.verdict]}`, onclick: () => { state.tab = "apply"; rerender(); } },
+    h("span", { class: "score-num" }, String(x.score)),
+    h("span", null, `Job score · ${SCORE_TEXT[x.verdict]}`),
+    h("span", { class: "risk-why" }, urgent ? "hiring now" : x.alerts.length ? `${x.alerts.length} alert${x.alerts.length > 1 ? "s" : ""}` : ""),
+    icon("chevron"));
+}
+
+function scoreCard(d) {
+  const x = Signals.jobScore(d);
+  const tone = SCORE_TONE[x.verdict];
+  return h("div", { class: "card score-card" },
+    h("div", { class: "score-head" },
+      h("div", { class: `score-big ${tone}` }, String(x.score)),
+      h("div", { style: "flex:1;min-width:0" },
+        h("div", { class: "tile-label" }, "Job score"),
+        h("div", { class: "risk-level" }, SCORE_TEXT[x.verdict]),
+        x.caps.length ? h("div", { class: "act-sub tone-bad" }, `Capped: ${x.caps.join(", ")}`) : null)),
+    x.alerts.length
+      ? h("div", { class: "alerts" }, x.alerts.map((a) =>
+          h("div", { class: `alert ${a.tone}` }, icon(a.tone === "good" ? "sparkle" : "alert"), h("span", null, a.text))))
+      : null,
+    h("div", { class: "score-parts" }, x.parts.map((p) =>
+      h("div", { class: "score-part" },
+        h("div", { class: "score-part-top" },
+          h("span", { class: "act-label" }, p.name),
+          h("span", { class: "act-value small" }, p.noData ? `${p.points}/${p.max}*` : `${p.points}/${p.max}`)),
+        h("div", { class: "bar" }, h("span", { style: `width:${Math.round((p.points / p.max) * 100)}%` })),
+        h("div", { class: "act-sub" }, p.why)))),
+    x.parts.some((p) => p.noData) ? h("div", { class: "fineprint", style: "text-align:left" }, "* No data, so half points.") : null);
 }
 
 function riskCard(d) {
@@ -546,6 +584,150 @@ function competitionCard(d) {
         : "No interviews yet: an early, strong proposal can stand out."));
 }
 
+// Boost bids from the job's Apply page ("Boost your proposal" table).
+const ordinal = (n) => n + ({ 1: "st", 2: "nd", 3: "rd" }[n] || "th");
+const applyUrl = (d) => (d.job.id ? `https://www.upwork.com/nx/proposals/job/~${d.job.id}/apply/` : null);
+
+// Live boost bids: boost-watch.js saves the Apply page's table to
+// chrome.storage.local ("boost:<jobId>") every time it changes.
+const live = { boost: null, refreshing: false, auto: null, error: null };
+const onApplyPage = () => !!currentTab && /\/proposals\/job\/[^?#]*~\w+\/apply/.test(currentTab.url || "");
+const jobIdOf = (url) => ((url || "").match(JOB_URL) || [])[1] || null;
+const boostKey = () => "boost:" + jobIdOf(currentTab && currentTab.url);
+
+// Not on the Apply page: background.js loads it in a background tab for a
+// few seconds and boost-watch.js there saves the bids.
+async function loadBidsInBackground(force) {
+  const jobId = jobIdOf(currentTab && currentTab.url);
+  if (!jobId || live.refreshing) return;
+  live.refreshing = true;
+  live.error = null;
+  if (state) rerender();
+  let res;
+  try { res = await chrome.runtime.sendMessage({ action: "fetchBoost", jobId, tabId: currentTab.id, force: !!force }); }
+  catch {
+    // Background worker not running (e.g. the extension was updated but not
+    // reloaded): load from here instead. Keep the popup open until it's done.
+    try { res = await BoostLoader.fetchBoost(jobId, currentTab.id, !!force); }
+    catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
+  }
+  live.refreshing = false;
+  if (!res || !res.ok) live.error = (res && res.error) || "Couldn't load the bids.";
+  if (state) rerender();
+}
+
+// Load bids by themselves when they are missing or older than 2 minutes.
+function autoLoadBids() {
+  if (onApplyPage()) return;
+  const b = live.boost;
+  if (!b || Date.now() - new Date(b.checkedAt || 0) > 2 * 60000) loadBidsInBackground(false);
+}
+
+async function refreshBids() {
+  if (!onApplyPage()) return loadBidsInBackground(true);
+  live.refreshing = true;
+  rerender();
+  const ask = () => chrome.tabs.sendMessage(currentTab.id, { action: "refreshBoost" });
+  let res;
+  try { res = await ask(); } catch {
+    // Page was open before the extension loaded: add the watcher, then ask.
+    try {
+      await chrome.scripting.executeScript({ target: { tabId: currentTab.id }, files: ["boost-watch.js"] });
+      await new Promise((r) => setTimeout(r, 600));
+      res = await ask();
+    } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
+  }
+  if (!res || !res.ok) toast((res && res.error) || "Couldn't refresh");
+  setTimeout(() => { if (live.refreshing) { live.refreshing = false; rerender(); } }, 4000);
+}
+
+// Opt-in auto-refresh (runs in boost-watch.js on the Apply page).
+async function setAuto(on, seconds) {
+  const v = { on, seconds, startedAt: on ? new Date().toISOString() : null };
+  live.auto = v;
+  try { await chrome.storage.local.set({ autoRefresh: v }); } catch {}
+  rerender();
+}
+
+function autoControls() {
+  const a = live.auto || {};
+  const on = !!a.on;
+  const secs = a.seconds || 60;
+  const until = on && a.startedAt ? new Date(new Date(a.startedAt).getTime() + 30 * 60000) : null;
+  return h("div", { class: "auto-row" },
+    h("div", { class: "auto-line" },
+      h("label", { class: "auto-toggle" },
+        h("input", { type: "checkbox", checked: on, onchange: (e) => setAuto(e.target.checked, secs) }),
+        "Auto-refresh every"),
+      h("select", { class: "auto-sel", onchange: (e) => setAuto(on, +e.target.value) },
+        [60, 120, 300].map((n) => h("option", { value: String(n), selected: secs === n }, `${n / 60} min`)))),
+    h("div", { class: "act-sub" },
+      on && until
+        ? `On until ${until.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} (30 min max), only while this page is visible.${onApplyPage() ? "" : " Each refresh opens a background tab for a few seconds."}`
+        : a.stoppedReason
+          ? `Stopped after the ${a.stoppedReason}. Turn it on again if you still need it.`
+          : "Off. Automatic refreshing is automated activity on Upwork, which its terms restrict: use it sparingly."));
+}
+
+function boostCard(d) {
+  const x = Signals.boost(d.job);
+  const applyHere = onApplyPage();
+  if (!jobIdOf(currentTab && currentTab.url)) return null;
+  const toneCls = { good: "good", info: "warn", bad: "bad" };
+  const row = (label, value, sub, cls) =>
+    h("div", { class: "act-row" + (cls ? " " + cls : "") },
+      h("span", { class: "act-label" }, label), h("span", { class: "act-value" }, value),
+      sub ? h("div", { class: "act-sub" }, sub) : null);
+  const b = live.boost || {};
+  const head = h("div", { class: "ai-head" }, h("span", { class: "lead-icon", style: "width:24px;height:24px" }, icon("up")), "Boost bids",
+    x.known && (applyHere || (live.auto && live.auto.on)) ? h("span", { class: "live-dot" }, "Live") : null,
+    x.known && b.checkedAt ? h("span", { class: "head-meta" }, `checked ${ago(b.checkedAt)}`) : null);
+  const refreshBtn = h("button", { class: "btn ghost", style: "margin-top:10px", disabled: live.refreshing, onclick: refreshBids },
+    live.refreshing ? h("span", { class: "spinner" }) : icon("sparkle"),
+    live.refreshing ? (applyHere ? "Refreshing…" : "Loading bids…") : x.known ? "Refresh bids" : "Load bids");
+  const errLine = live.error ? h("div", { class: "act-note bad" }, live.error) : null;
+
+  if (!x.known) {
+    return h("div", { class: "card bid" }, head,
+      h("p", { class: "muted-p" }, applyHere
+        ? "Waiting for the bid table on this page. Scroll to “Boost your proposal” if it hasn't loaded."
+        : live.refreshing
+          ? "Loading the top 4 boost bids from Upwork. A background tab opens for a few seconds and closes by itself."
+          : "Load the top 4 boost bids for this job without leaving this page."),
+      x.required != null ? row("Connects to apply", String(x.required), x.balance != null ? `You have ${x.balance}.` : null) : null,
+      errLine,
+      refreshBtn,
+      autoControls());
+  }
+
+  const changes = (b.changes || []).slice(-3).reverse();
+  return h("div", { class: "card bid" }, head,
+    x.bids.length
+      ? h("div", { class: "boost-table" },
+          x.bids.map((r) => h("div", { class: "boost-row" },
+            h("span", { class: `rank r${r.rank}` }, ordinal(r.rank)),
+            h("span", { class: "boost-c" }, `${r.connects} Connects`),
+            h("span", { class: "boost-when" }, r.when || ""))))
+      : h("p", { class: "muted-p" }, "No one has boosted a proposal for this job yet."),
+    changes.length
+      ? h("div", { class: "boost-changes" }, changes.map((c) =>
+          h("div", { class: "boost-change" }, icon("up"), h("span", null, `New bid: ${c.connects} Connects (${ordinal(c.rank)} place)`), h("span", { class: "boost-when" }, ago(c.at)))))
+      : null,
+    h("div", { class: "act" },
+      row("To reach 1st place", `${x.toFirst} Connects`, x.totalFirst != null ? `${x.totalFirst} in total with the ${x.required} to apply` : null),
+      row("To reach the top 4", x.bids.length >= 4 ? `${x.toTop4} Connects` : "Any bid", x.bids.length >= 4 && x.totalTop4 != null ? `${x.totalTop4} in total` : null),
+      x.required != null ? row("Connects to apply", String(x.required), x.balance != null ? `You have ${x.balance}` : null) : null),
+    x.notes.map((n) => h("div", { class: `act-note ${toneCls[n.tone]}` }, n.text)),
+    errLine,
+    refreshBtn,
+    autoControls(),
+    h("div", { class: "fineprint", style: "text-align:left" },
+      applyHere
+        ? "Updates the moment Upwork's bid table changes. Upwork only fetches new bids when the list is refreshed: press Refresh bids, or turn on auto-refresh."
+        : `Read from the job's Apply page in a background tab (bids last changed ${ago(b.readAt)}).`,
+      " You place any bid yourself; Upwork charges only if your bid ranks in the top 4 or the client interacts with it."));
+}
+
 function applyPanel(d) {
   const list = checklistItems(d);
   d.checked = d.checked || {};
@@ -554,6 +736,8 @@ function applyPanel(d) {
   const asText = () => list.map((x) => `[${d.checked[keyOf(x)] ? "x" : " "}] ${x.text}`).join("\n");
   const aiIdle = !d.ai || d.ai.status === "idle" || d.ai.status === "error";
   return h("div", null,
+    scoreCard(d),
+    boostCard(d),
     competitionCard(d),
     h("div", { class: "section-label", style: "display:flex;justify-content:space-between;align-items:center" },
       h("span", null, `Proposal checklist · ${done}/${list.length}`),
@@ -587,6 +771,7 @@ const TABS = [
 
 function rerender() {
   const { d, tab } = state;
+  d.job.boost = live.boost || null;
   $("jobLine").textContent = `${d.job.title || "Job"} · ${ago(d.extractedAt)}`;
   $("refreshBtn").hidden = false;
   const bar = h("div", { class: "tabs", role: "tablist" },
@@ -608,7 +793,7 @@ function showResult(d) {
 // ---------- flow ----------
 let currentTab = null;
 // Same pattern as content.js: full job page or the slide-over panel in job lists.
-const JOB_URL = /^https:\/\/www\.upwork\.com(?:\/[^?#]*)?(?:\/jobs\/|\/details\/)(?:[^/?#]*_)?~(\w+)/;
+const JOB_URL = /^https:\/\/www\.upwork\.com(?:\/[^?#]*)?(?:\/jobs\/|\/details\/|\/proposals\/job\/)(?:[^/?#]*_)?~(\w+)/;
 const cacheKey = (url) => "r:" + ((url.match(JOB_URL) || [])[1] || new URL(url).pathname);
 
 async function save(d) {
@@ -629,18 +814,43 @@ async function analyze() {
     res.identity = Entities.analyze(res.history.items, { jobDescription: res.job && res.job.description });
     await save(res);
     showResult(res);
+    autoLoadBids();
   } catch (e) {
     showError((e && e.message) || String(e));
   }
+}
+
+// Forget boost bids for jobs not looked at in a week.
+async function pruneOldBoosts() {
+  try {
+    const all = await chrome.storage.local.get(null);
+    const old = Object.keys(all).filter((k) => k.startsWith("boost:") && Date.now() - new Date(all[k].checkedAt || all[k].readAt || 0) > 7 * 86400000);
+    if (old.length) await chrome.storage.local.remove(old);
+  } catch {}
 }
 
 async function init() {
   [currentTab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!currentTab || !JOB_URL.test(currentTab.url || "")) return showNotJobPage();
   $("refreshBtn").onclick = () => analyze();
+  // Live boost bids for this job (see boost-watch.js).
+  try { live.boost = (await chrome.storage.local.get(boostKey()))[boostKey()] || null; } catch {}
+  try { live.auto = (await chrome.storage.local.get("autoRefresh")).autoRefresh || null; } catch {}
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local") return;
+    if (changes.autoRefresh) live.auto = changes.autoRefresh.newValue || null;
+    if (changes[boostKey()]) {
+      live.boost = changes[boostKey()].newValue || null;
+      live.refreshing = false;
+    }
+    if (state && (changes.autoRefresh || changes[boostKey()])) rerender();
+  });
+  // Keep "x min ago" labels current while the Apply tab is open.
+  setInterval(() => { if (state && state.tab === "apply") rerender(); }, 15000);
+  pruneOldBoosts();
   let cached = null;
   try { cached = (await chrome.storage.session.get(cacheKey(currentTab.url)))[cacheKey(currentTab.url)]; } catch {}
-  if (cached) showResult(cached);
+  if (cached) { showResult(cached); autoLoadBids(); }
   else showIdle();
 }
 

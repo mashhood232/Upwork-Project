@@ -373,7 +373,117 @@
     };
   }
 
-  const api = { risk, hiring, checklist, competition, redFlagsIn, applyBlocks, money };
+  // ---------- 5. boost bids ----------
+  // The top boosted proposals (rank + Connects) as shown on the job's Apply
+  // page, and what it would cost you to reach 1st place or the top 4.
+  function boost(job) {
+    const b = (job && job.boost) || null;
+    const cn = (job && job.connects) || {};
+    const required = num(b && b.required) ?? num(cn.required);
+    const balance = num(b && b.balance) ?? num(cn.available);
+    if (!b) return { known: false, required, balance };
+    const bids = (b.bids || []).filter((x) => num(x.connects) != null);
+    const top = bids.length ? bids[0].connects : 0;
+    const toFirst = b.toRank && b.toRank.rank === 1 ? b.toRank.connects : top + 1;
+    // Fewer than 4 boosts: any bid gets you into the top 4.
+    const toTop4 = bids.length >= 4 ? bids[3].connects + 1 : 1;
+    const total = (n) => (required != null ? required + n : null);
+    const can = (n) => (balance != null && total(n) != null ? balance >= total(n) : null);
+    const notes = [];
+    if (!bids.length) notes.push({ tone: "good", text: "No boosted proposals yet: a small bid puts you in 1st place." });
+    else if (bids.length < 4) notes.push({ tone: "good", text: `Only ${bids.length} boosted proposal${bids.length > 1 ? "s" : ""}: any bid puts you in the top 4.` });
+    if (top >= 30) notes.push({ tone: "bad", text: `Heavy boosting: 1st place is ${top} Connects, so the client is seeing well-funded competition.` });
+    else if (top >= 15) notes.push({ tone: "info", text: `1st place costs ${top} Connects: competition for this job is real.` });
+    if (balance != null && required != null && balance < required) notes.push({ tone: "bad", text: `You need ${required} Connects to apply and have ${balance}.` });
+    else if (can(toTop4) === false) notes.push({ tone: "bad", text: `Reaching the top 4 costs ${total(toTop4)} Connects in total; you have ${balance}.` });
+    else if (can(toFirst) === false) notes.push({ tone: "info", text: `1st place would cost ${total(toFirst)} Connects in total; you have ${balance}.` });
+    return {
+      known: true, bids, top, required, balance, readAt: b.readAt || null,
+      toFirst, toTop4, totalFirst: total(toFirst), totalTop4: total(toTop4),
+      canFirst: can(toFirst), canTop4: can(toTop4), notes,
+    };
+  }
+
+  // ---------- 6. job score + alerts ----------
+  // One 0-100 number: is this job worth your Connects? Built only from the
+  // parts above, so every point can be traced to a number on the page.
+  //   client risk 25 · boost competition 25 · proposals 20 · client activity 15 · freshness 15
+  // A part with no data gets half its points and is marked "no data".
+  const hoursSince = (iso, now) => (iso ? (now - new Date(iso)) / 3600000 : null);
+  const ageText = (hrs) =>
+    hrs < 1 ? `${Math.max(1, Math.round(hrs * 60))} min` : hrs < 48 ? `${Math.round(hrs)} h` : `${Math.round(hrs / 24)} days`;
+
+  function jobScore(data, now) {
+    now = now || Date.now();
+    const job = (data && data.job) || {};
+    const c = (data && data.client) || {};
+    const parts = [];
+    const add = (name, max, pts, why) => parts.push({ name, max, points: pts == null ? Math.round(max / 2) : pts, why, noData: pts == null });
+
+    const r = risk(data);
+    add("Client risk", 25,
+      { low: 25, medium: 12, high: 0 }[r.level] ?? null,
+      r.level === "unknown" ? "Too little history" : `${r.level[0].toUpperCase() + r.level.slice(1)} risk`);
+
+    const bo = boost(job);
+    const broke = bo.balance != null && bo.required != null && bo.balance < bo.required;
+    add("Boost competition", 25,
+      broke ? 0 : !bo.known ? null
+        : !bo.bids.length ? 25 : bo.top <= 10 ? 22 : bo.top <= 20 ? 16 : bo.top <= 40 ? 9 : 3,
+      broke ? "Not enough Connects"
+        : !bo.known ? "Open the job's Apply page to include boost bids"
+        : !bo.bids.length ? "No boosted proposals yet" : `1st place bid: ${bo.top} Connects`);
+
+    const comp = competition(job);
+    const apps = comp ? num((job.activity || {}).applicants) : null;
+    add("Proposals", 20,
+      apps == null ? null : apps < 5 ? 20 : apps < 10 ? 16 : apps < 15 ? 12 : apps < 20 ? 9 : apps < 50 ? 5 : 2,
+      apps == null ? "Unknown" : `${comp.proposals} proposals`);
+
+    const seen = hoursSince(comp && comp.lastActive, now);
+    add("Client activity", 15,
+      seen == null ? null : seen <= 24 ? 15 : seen <= 72 ? 10 : seen <= 168 ? 5 : 0,
+      seen == null ? "Unknown" : `Viewed ${ageText(seen)} ago`);
+
+    const age = hoursSince(job.postedOn, now);
+    add("Freshness", 15,
+      age == null ? null : age <= 24 ? 15 : age <= 72 ? 10 : age <= 168 ? 5 : 0,
+      age == null ? "Unknown" : `Posted ${ageText(age)} ago`);
+
+    let score = parts.reduce((a, p) => a + p.points, 0);
+    const caps = [];
+    if (comp && num(comp.hired) > 0) caps.push([10, "Someone is already hired"]);
+    if (c.paymentVerified === false) caps.push([30, "Payment not verified"]);
+    else if (r.level === "high") caps.push([50, "High-risk client"]);
+    const ghost = age != null && age > 14 * 24 && (seen == null || seen > 7 * 24);
+    if (ghost) caps.push([30, "Client looks inactive on an old post"]);
+    else if (seen != null && seen > 7 * 24) caps.push([50, "Client inactive for over a week"]);
+    for (const [cap] of caps) score = Math.min(score, cap);
+
+    // Alerts: time-sensitive things worth acting on now.
+    const alerts = [];
+    const interviewing = comp ? num(comp.interviewing) : null;
+    if (comp && num(comp.hired) > 0) alerts.push({ tone: "bad", text: "Already hired: the client has filled this job." });
+    else if (seen != null && seen <= 2 && apps != null && apps < 10 && !interviewing)
+      alerts.push({ tone: "good", text: `Hiring now: client active ${ageText(seen)} ago, ${comp.proposals.toLowerCase()} proposals and no interviews yet. Apply soon.` });
+    if (age != null && age <= 1) alerts.push({ tone: "good", text: `Fresh post: published ${ageText(age)} ago. Early proposals get read first.` });
+    if (ghost)
+      alerts.push({ tone: "bad", text: `Likely a ghost job: posted ${ageText(age)} ago and the client hasn't looked in ${seen == null ? "a long time" : ageText(seen)}.` });
+    else if (seen != null && seen > 7 * 24 && !(comp && num(comp.hired) > 0))
+      alerts.push({ tone: "info", text: `Client hasn't viewed this job for ${ageText(seen)}.` });
+    if (comp && num(comp.invitesSent) >= 5 && interviewing === 0 && age != null && age > 72)
+      alerts.push({ tone: "info", text: `${comp.invitesSent} invites sent but no interviews after ${ageText(age)}: the client may not be ready to hire.` });
+    if (comp && num(comp.invitesSent) >= 5 && interviewing >= 5)
+      alerts.push({ tone: "info", text: `Client is mostly interviewing invited freelancers (${comp.invitesSent} invites, ${interviewing} interviews).` });
+    if (broke) alerts.push({ tone: "bad", text: `Costs ${bo.required} Connects to apply; you have ${bo.balance}.` });
+    else if (bo.known && bo.top >= 30) alerts.push({ tone: "info", text: `Heavy boosting: 1st place bid is ${bo.top} Connects.` });
+    if (c.paymentVerified === false) alerts.push({ tone: "bad", text: "Payment method not verified." });
+
+    const verdict = score >= 75 ? "apply" : score >= 55 ? "consider" : score >= 35 ? "weak" : "skip";
+    return { score, verdict, parts, caps: caps.map((x) => x[1]), alerts };
+  }
+
+  const api = { risk, hiring, checklist, competition, boost, jobScore, redFlagsIn, applyBlocks, money };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.Signals = api;
 })(typeof self !== "undefined" ? self : this);
